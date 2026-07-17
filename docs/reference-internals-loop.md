@@ -27,7 +27,7 @@ Also creates shared state slots:
 ## Every turn
 
 1. **Decrement `&loops`** (turns > 1 only).
-2. **Build the prompt** — `getContext` assembles `PROMPT + SKILLS + LAST_SKILL_USE_RESULTS + HISTORY + TIME` plus an output-format instruction requiring a tuple of up to 5 skill s-exprs.
+2. **Build the prompt** — `getContext` assembles `PROMPT + SKILLS + LAST_SKILL_USE_RESULTS + HISTORY + TIME` plus an output-format instruction requiring a tuple of up to 5 skill s-exprs. With `prefixCaching` enabled (off by default) the order changes to `PROMPT + SKILLS + HISTORY + HISTORY_RECENT + LAST_SKILL_USE_RESULTS + TIME`: `HISTORY` is then a byte-stable archive that only changes when `history.metta` grows past the next `prefixBlock` boundary, so providers with automatic prompt-prefix caching can reuse everything before `HISTORY_RECENT`.
 3. **Receive** — `(receive)` via the active channel.
 4. **Detect new input** — compare against `&prevmsg`. If different and non-empty, reset `&loops` to `maxNewInputLoops`.
 5. **Set next wake** — `&nextWakeAt := now + wakeupInterval`.

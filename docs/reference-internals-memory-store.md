@@ -137,7 +137,7 @@ Each appended block contains:
 - The LLM's response s-expression.
 - `ERROR_FEEDBACK:` when the loop captured an error.
 
-The trailing `maxHistory` characters are loaded back into the prompt as `HISTORY` context. `(episodes ts)` reads lines around a timestamp.
+The trailing `maxHistory` characters are loaded back into the prompt as `HISTORY` context. With `prefixCaching` enabled, that tail is instead served as a byte-stable archive (`HISTORY`, ending at a fixed `prefixBlock` boundary snapped to a line start) plus a volatile `HISTORY_RECENT` tail — together never more than `maxHistory` — so the archive can be reused as a cached prompt prefix (`helper.history_archive` / `helper.history_recent`). `(episodes ts)` reads lines around a timestamp.
 
 The episodic trace is not a separate "tier" in the same sense — it is the running log that makes the short-horizon loop work. `pin` writes into it; `remember` writes around it.
 

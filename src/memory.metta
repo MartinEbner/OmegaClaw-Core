@@ -4,6 +4,8 @@
 (= (maxEpisodeRecallLines) (empty))
 (= (maxHistory) (empty))
 (= (embeddingprovider) (empty))
+(= (prefixCaching) (empty))
+(= (prefixBlock) (empty))
 
 (= (initMemory)
    (progn (log INFO "memory" "Initializing memory")
@@ -12,6 +14,8 @@
           (configure maxEpisodeRecallLines 20)
           (configure maxHistory 30000)
           (configure embeddingprovider Local) ;OpenAI or Local
+          (configure prefixCaching False) ;True = cache-friendly prompt layout (stable prefix first, volatile parts last)
+          (configure prefixBlock 15000) ;archive boundary quantum in bytes for prefixCaching; must be < maxHistory
           (if (== (embeddingprovider) Local)
               (py-call (lib_llm_ext.initLocalEmbedding)) _)))
 
@@ -32,6 +36,14 @@
      (if (exists-file $history_file) ;Safely read the history. Return an empty string if the file does not exist.
          (read_file_tail $history_file (maxHistory))
          "")))
+
+;prefixCaching=True splits HISTORY into a byte-stable archive (reusable as a
+;cached prompt prefix) and a volatile recent tail; see helper.history_archive.
+(= (getHistoryArchive)
+   (py-call (helper.history_archive (maxHistory) (prefixBlock))))
+
+(= (getHistoryRecent)
+   (py-call (helper.history_recent (maxHistory) (prefixBlock))))
 
 (= (addToHistory $lastmessage $response $sexpr $msgnew)
    (if $msgnew

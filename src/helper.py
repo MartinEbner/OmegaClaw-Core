@@ -184,6 +184,114 @@ def joinPath(parts):
 def projectRootDirectory():
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# --- prefixCaching helpers (opt-in cache-friendly prompt layout) -------------
+#
+# memory/history.metta is append-only: bytes before any given offset never
+# change.  When `prefixCaching` is enabled (src/memory.metta), the HISTORY
+# section of the prompt is split at a deterministic "anchor" offset into
+#   - archive: up to (max_history - block) bytes ENDING at the anchor.
+#     Byte-identical between calls until the file grows past the next
+#     block boundary, so providers with automatic prompt-prefix caching
+#     can reuse it (complements _stable_cache_key in providers/).
+#   - recent: everything after the anchor (at most `block` bytes) —
+#     volatile, placed after the archive in the prompt.
+# Combined they never exceed max_history bytes, i.e. the model never gets
+# more history than the flag-off `read_file_tail(history, maxHistory)`.
+#
+# Same CWD-relative path convention as around_time() above.
+HISTORY_FILE = "repos/OmegaClaw-Core/memory/history.metta"
+
+
+def is_true(v):
+    """Truthiness bridge for configured flags tested in MeTTa conditions.
+
+    Configured values reach MeTTa as Python strings or bools via
+    `config.config_get_by_key` (command line > OMEGACLAW_* env >
+    config.yaml > code default), and only the source parser normalizes
+    `True` -> `true` — so MeTTa-side boolean tests (`(if (prefixCaching)
+    ...)`, `(== (prefixCaching) True)`, upstream's `(if (spamShield)
+    ...)`) never match a configured value regardless of its source.
+    Routing the flag through this bridge normalizes the representation
+    drift (True/true/1/yes, quoted or not, native bools included) and
+    returns 1/0 for a sound `(== ... 1)` test.
+    """
+    return 1 if str(v).strip().strip('"').lower() in ("true", "1", "yes", "on") else 0
+
+
+def _history_anchor(f, size, block):
+    """Return the archive/recent split offset for an append-only binary file.
+
+    The raw boundary is the largest multiple of `block` strictly below
+    `size` (a file sitting exactly on a boundary keeps its previous anchor
+    until it grows past it), snapped forward to just after the next
+    newline so the split lands on a line start.  Every byte the snap
+    inspects is already written and immutable, so the result depends only
+    on (size - 1) // block: it is deterministic, restart-stable, and moves
+    only when the file grows past the next block boundary.  If no newline
+    follows the raw boundary yet (history.metta appends are always
+    newline-terminated, so only reachable with foreign files), it falls
+    back to the raw boundary itself.
+    """
+    if size <= 0 or block <= 0:
+        return 0
+    raw = ((size - 1) // block) * block
+    if raw <= 0:
+        return 0
+    f.seek(raw)
+    newline_at = f.read(size - raw).find(b"\n")
+    if newline_at < 0:
+        return raw
+    return raw + newline_at + 1
+
+
+def history_archive(max_history, block, path=HISTORY_FILE):
+    """Stable part of the history tail: up to (max_history - block) bytes
+    ending at the anchor.  Empty string if the file is missing, smaller
+    than one block, or block >= max_history leaves no room for an archive.
+    """
+    max_history = int(max_history)
+    block = min(int(block), max_history)
+    span = max_history - block
+    if block <= 0 or span <= 0:
+        return ""
+    try:
+        with open(path, "rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            anchor = _history_anchor(f, size, block)
+            start = max(0, anchor - span)
+            if anchor <= start:
+                return ""
+            f.seek(start)
+            return f.read(anchor - start).decode("utf-8", errors="replace")
+    except FileNotFoundError:
+        return ""  # legitimate before the first history append
+    except OSError as exc:
+        logger.warning("[PREFIX_CACHE] history archive read failed: %s", exc)
+        return ""
+
+
+def history_recent(max_history, block, path=HISTORY_FILE):
+    """Volatile part of the history tail: everything after the anchor
+    (at most `block` bytes).  Empty string if the file is missing.
+    """
+    max_history = int(max_history)
+    block = min(int(block), max_history)
+    try:
+        with open(path, "rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            if block <= 0:
+                start = max(0, size - max(0, max_history))
+            else:
+                start = _history_anchor(f, size, block)
+            f.seek(start)
+            return f.read(size - start).decode("utf-8", errors="replace")
+    except FileNotFoundError:
+        return ""  # legitimate before the first history append
+    except OSError as exc:
+        logger.warning("[PREFIX_CACHE] history recent read failed: %s", exc)
+        return ""
+
+
 def test_balance_parenthesis():
     assert balance_parentheses('(write-file test.txt hello world)') == '((write-file "test.txt" "hello world"))'
     assert balance_parentheses('(append-file test.txt hello world)') == '((append-file "test.txt" "hello world"))'

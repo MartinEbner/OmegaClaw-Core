@@ -32,6 +32,8 @@ This reads a command-line override via `argk` (`name=value` on the MeTTa command
 | `maxEpisodeRecallLines` | 20 | Lines returned by `episodes`. |
 | `maxHistory` | 30000 (chars) | Tail of `memory/history.metta` included in the prompt. |
 | `embeddingprovider` | `Local` | `Local` (Python-side model) or `OpenAI`. |
+| `prefixCaching` | `False` | Opt-in cache-friendly prompt layout: `HISTORY` becomes a byte-stable archive followed by a volatile `HISTORY_RECENT` tail, and the volatile sections (`HISTORY_RECENT`, `LAST_SKILL_USE_RESULTS`, `TIME`) move to the end of the prompt so providers with automatic prompt-prefix caching can reuse the stable prefix. Off (default) = prompt layout unchanged. Once the history is large enough, combined archive + recent stay between `maxHistory - prefixBlock` and `maxHistory` — the model never sees more history than with the flag off, and can see up to `prefixBlock` less right after a boundary crossing. |
+| `prefixBlock` | 15000 (bytes) | Archive boundary quantum for `prefixCaching`: the archive only changes when `history.metta` grows past the next multiple of this size. Must be smaller than `maxHistory` (clamped otherwise). |
 
 ## Channels (`src/channels.metta`, `initChannels`)
 

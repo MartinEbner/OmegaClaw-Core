@@ -34,6 +34,12 @@ maxRecallItems: 20
 maxEpisodeRecallLines: 20
 # Tail of `memory/history.metta` included in the prompt (chars)
 maxHistory: 30000
+# Opt-in cache-friendly prompt layout: stable sections first so providers with
+# automatic prompt-prefix caching can reuse the static head. Default off keeps
+# the prompt byte-identical to the classic layout.
+#prefixCaching: False
+# Archive boundary quantum in bytes for prefixCaching; must be < maxHistory
+#prefixBlock: 15000
 # `Local` (Python-side model) or `OpenAI` (requires `OPENAI_API_KEY`)
 embeddingprovider: Local
 

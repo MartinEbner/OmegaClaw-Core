@@ -29,19 +29,46 @@
                (log INFO "loop" (py-call (rag.init_knowledge "OpenAI")))
                (log INFO "loop" (py-call (rag.init_knowledge "Local"))))))
 
+;NB the flag is routed through a Python truthiness bridge: configured
+;values reach MeTTa as Python strings or bools via config.config_get_by_key
+;(command line > OMEGACLAW_* env > config.yaml > code default), and only the
+;source parser normalizes True->true — so MeTTa-side boolean tests
+;((if (spamShield) ...), (== (prefixCaching) True)) never match a
+;configured value regardless of its source. helper.is_true normalizes the
+;representations (True/true/1/yes, quoted or not) and returns 1/0.
 (= (getContext)
-   (string-safe (py-str ("PROMPT: " (getPrompt (provider)) " SKILLS: " (getSkills)
-                         (newline) (getPromptExtensions) (newline)
-                         " OUTPUT_FORMAT: Up to 5 lines, do not wrap quotes around args, do not use variables:" (newline)
-                         " toolName1 arg1" (newline)
-                         " toolName2 arg2" (newline)
-                         " toolName3 arg3" (newline)
-                         " toolName4 arg4" (newline)
-                         " toolName5 arg5" (newline)
-                         " SAVE_PERMANENT_FILES_DIR: " (memoryDirectory)
-                         " LAST_SKILL_USE_RESULTS: you must rectify ALERT_FAILED skill use cases " (last_chars (get-state &lastresults) (maxFeedback)) 
-                         " HISTORY: " (getHistory) 
-                         " TIME: " (get_time_as_string)))))
+   (if (== (py-call (helper.is_true (prefixCaching))) 1)
+       ;cache-friendly layout: stable parts first (static head + byte-stable
+       ;HISTORY archive), volatile parts (HISTORY_RECENT, skill results, time)
+       ;last, so providers with automatic prompt-prefix caching can reuse the
+       ;stable prefix between calls. Prompt extensions are registered at plugin
+       ;init and stable per-process, so they stay in the cacheable static head.
+       (string-safe (py-str ("PROMPT: " (getPrompt (provider)) " SKILLS: " (getSkills)
+                             (newline) (getPromptExtensions) (newline)
+                             " OUTPUT_FORMAT: Up to 5 lines, do not wrap quotes around args, do not use variables:" (newline)
+                             " toolName1 arg1" (newline)
+                             " toolName2 arg2" (newline)
+                             " toolName3 arg3" (newline)
+                             " toolName4 arg4" (newline)
+                             " toolName5 arg5" (newline)
+                             " SAVE_PERMANENT_FILES_DIR: " (memoryDirectory)
+                             " HISTORY: " (getHistoryArchive)
+                             " HISTORY_RECENT: " (getHistoryRecent)
+                             " LAST_SKILL_USE_RESULTS: you must rectify ALERT_FAILED skill use cases " (last_chars (get-state &lastresults) (maxFeedback))
+                             " TIME: " (get_time_as_string))))
+       ;default: the original layout, unchanged
+       (string-safe (py-str ("PROMPT: " (getPrompt (provider)) " SKILLS: " (getSkills)
+                             (newline) (getPromptExtensions) (newline)
+                             " OUTPUT_FORMAT: Up to 5 lines, do not wrap quotes around args, do not use variables:" (newline)
+                             " toolName1 arg1" (newline)
+                             " toolName2 arg2" (newline)
+                             " toolName3 arg3" (newline)
+                             " toolName4 arg4" (newline)
+                             " toolName5 arg5" (newline)
+                             " SAVE_PERMANENT_FILES_DIR: " (memoryDirectory)
+                             " LAST_SKILL_USE_RESULTS: you must rectify ALERT_FAILED skill use cases " (last_chars (get-state &lastresults) (maxFeedback))
+                             " HISTORY: " (getHistory)
+                             " TIME: " (get_time_as_string))))))
 
 (= (getPromptExtensions)
    (join (newline) (collapse (prompt-extension $_))))
