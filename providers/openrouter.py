@@ -23,6 +23,81 @@ class OpenRouterProvider(plugin.LLMProvider):
 def loadOmegaClawPlugin():
     plugin.registerLLMProvider("OpenRouter", OpenRouterProvider())
 
+
+_BOOL_TRUE = ("true", "1", "yes", "on")
+_BOOL_FALSE = ("false", "0", "no", "off")
+
+# One INFO line per process the first time routing is applied, so
+# privacy-conscious deployments can verify their constraints are active;
+# one WARNING per unparseable variable (not per request).
+_routing_logged = False
+_warned_vars = set()
+
+
+def _env_flag(name: str) -> Optional[bool]:
+    """Parse a boolean environment variable; None when unset or empty.
+
+    Unrecognized values are treated as false with a warning rather than
+    silently — OPENROUTER_ZDR is a privacy guardrail, and a typo that
+    silently disabled it would be worse than a loud request change.
+    """
+    raw = os.environ.get(name)
+    if raw is None:
+        return None
+    value = raw.strip().strip('"').lower()
+    if not value:
+        return None
+    if value in _BOOL_TRUE:
+        return True
+    if value in _BOOL_FALSE:
+        return False
+    if name not in _warned_vars:
+        _warned_vars.add(name)
+        logger.warning(f"[OPENROUTER_ROUTING] unrecognized boolean {name}={raw!r}; treating as false")
+    return False
+
+
+def _provider_routing_from_env() -> Dict[str, Any]:
+    """Build OpenRouter's `provider` routing object from the environment.
+
+    https://openrouter.ai/docs/features/provider-routing
+
+    - OPENROUTER_ZDR: restrict routing to zero-data-retention endpoints.
+    - OPENROUTER_PROVIDER_ORDER: comma-separated provider list to try in order.
+    - OPENROUTER_ALLOW_FALLBACKS: allow falling back beyond the order list.
+    - OPENROUTER_REQUIRE_PARAMETERS: only route to endpoints supporting all
+      request parameters.
+
+    Each variable contributes its key only when set and non-empty; with none
+    set the returned dict is empty and the request body stays byte-identical
+    to current behavior (no `provider` key at all).
+    """
+    routing: Dict[str, Any] = {}
+
+    zdr = _env_flag("OPENROUTER_ZDR")
+    if zdr is not None:
+        routing["zdr"] = zdr
+
+    order_raw = os.environ.get("OPENROUTER_PROVIDER_ORDER", "")
+    order = [
+        slug
+        for slug in (item.strip().strip('"').strip() for item in order_raw.split(","))
+        if slug
+    ]
+    if order:
+        routing["order"] = order
+
+    allow_fallbacks = _env_flag("OPENROUTER_ALLOW_FALLBACKS")
+    if allow_fallbacks is not None:
+        routing["allow_fallbacks"] = allow_fallbacks
+
+    require_parameters = _env_flag("OPENROUTER_REQUIRE_PARAMETERS")
+    if require_parameters is not None:
+        routing["require_parameters"] = require_parameters
+
+    return routing
+
+
 class OpenRouterProviderImpl(llm.AIProvider):
     """OpenRouter provider with reasoning mode enabled (reasoning tokens excluded from the response)."""
 
@@ -68,6 +143,17 @@ class OpenRouterProviderImpl(llm.AIProvider):
                 "type": "ephemeral",
                 "ttl": os.environ.get("OPENROUTER_CACHE_TTL", "5m"),
             }
+
+        # Optional provider routing (e.g. enforce zero-data-retention
+        # endpoints). With no OPENROUTER_* routing variables set, the body
+        # is unchanged.
+        routing = _provider_routing_from_env()
+        if routing:
+            body["provider"] = routing
+            global _routing_logged
+            if not _routing_logged:
+                logger.info(f"[OPENROUTER_ROUTING] provider routing active: {routing}")
+                _routing_logged = True
 
         return body
 

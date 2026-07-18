@@ -57,6 +57,19 @@ This reads a command-line override via `argk` (`name=value` on the MeTTa command
 | `MM_BOT_TOKEN` | Bot auth token. |
 | `SL_BOT_TOKEN` | Slack bot token (`xoxb-...`). |
 
+## Provider routing (OpenRouter)
+
+Optional environment variables that populate the `provider` routing object of every OpenRouter request (see OpenRouter's provider-routing documentation). Each variable contributes its key only when set and non-empty; with none set, requests are byte-identical to previous behavior (no `provider` key).
+
+| Environment variable | Meaning |
+|---|---|
+| `OPENROUTER_ZDR` | Boolean (`true`/`1`/`yes`/`on`) — restrict routing to zero-data-retention endpoints (enforced by OpenRouter, not merely preferred). |
+| `OPENROUTER_PROVIDER_ORDER` | Comma-separated provider slugs to try in order, e.g. `deepinfra, novita/fp8`. Whitespace and surrounding quotes around entries are ignored. |
+| `OPENROUTER_ALLOW_FALLBACKS` | Boolean — whether OpenRouter may fall back to providers beyond the order list. |
+| `OPENROUTER_REQUIRE_PARAMETERS` | Boolean — only route to endpoints that support all request parameters. |
+
+Unrecognized boolean values are treated as `false` and logged with an `[OPENROUTER_ROUTING]` warning (once per variable).
+
 ## Command-line overrides
 
 Any `configure`d parameter can be overridden at startup:
